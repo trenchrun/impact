@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Impact</title>
+    <meta name="description" content="Place yourself in a simulated world of a million people and measure the difference you make." />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">Impact</div>
+      <div class="clock"><strong id="day">Day 0</strong> <span class="muted" id="year"></span></div>
+      <div class="controls">
+        <button id="play" class="primary" disabled>Play</button>
+        <select id="speed" aria-label="Speed">
+          <option value="1">1 day per frame</option>
+          <option value="7" selected>1 week per frame</option>
+          <option value="30">1 month per frame</option>
+        </select>
+        <button id="step" disabled>+1 day</button>
+      </div>
+      <div class="perf" id="perf"></div>
+    </header>
+
+    <main class="layout">
+      <aside class="panel">
+        <section class="card" id="create">
+          <h2>Create your character</h2>
+          <p class="muted">Describe yourself, then click the map to choose where you live.</p>
+          <label><span>Name</span><input id="f-name" maxlength="40" placeholder="You" autocomplete="off" /></label>
+          <div class="row">
+            <label><span>Age</span><input id="f-age" type="number" min="16" max="90" value="30" /></label>
+            <label><span>Occupation</span><select id="f-occupation"></select></label>
+          </div>
+          <label>
+            <span>About you</span>
+            <textarea
+              id="f-description"
+              rows="3"
+              placeholder="e.g. A 30-year-old engineer who loves teaching and wants to open a bakery."
+            ></textarea>
+            <small>Saved with your character. A later version can turn this into traits automatically.</small>
+          </label>
+          <fieldset id="f-traits"><legend>Traits</legend></fieldset>
+          <label>
+            <span>Savings</span>
+            <select id="f-wealth">
+              <option value="1000">$1,000</option>
+              <option value="10000">$10,000</option>
+              <option value="25000" selected>$25,000</option>
+              <option value="100000">$100,000</option>
+              <option value="250000">$250,000</option>
+              <option value="1000000">$1,000,000</option>
+            </select>
+          </label>
+          <div class="home-choice" id="f-home">Home: <strong>not chosen yet</strong>. Click the map.</div>
+          <button id="enter" class="primary" disabled>Enter the world</button>
+          <details>
+            <summary>World settings</summary>
+            <label>
+              <span>People</span>
+              <select id="w-people">
+                <option value="100000">100,000</option>
+                <option value="250000">250,000</option>
+                <option value="1000000">1,000,000</option>
+                <option value="2000000">2,000,000</option>
+              </select>
+            </label>
+            <label><span>Seed</span><input id="w-seed" type="number" min="1" /></label>
+            <button id="w-new">Generate a new world</button>
+          </details>
+        </section>
+
+        <section class="card" id="you" hidden>
+          <h2 id="you-name"></h2>
+          <p class="muted" id="you-meta"></p>
+          <p class="quote" id="you-description" hidden></p>
+          <dl class="kv" id="you-stats"></dl>
+
+          <h3>Act</h3>
+          <div class="action">
+            <span>Start a business in your neighborhood</span>
+            <div class="inline">
+              <select id="a-invest" aria-label="Investment">
+                <option value="25000">Invest $25k</option>
+                <option value="50000" selected>Invest $50k</option>
+                <option value="100000">Invest $100k</option>
+                <option value="250000">Invest $250k</option>
+              </select>
+              <button id="a-business">Start</button>
+            </div>
+          </div>
+          <div class="action">
+            <span>Give money to people you know who are struggling</span>
+            <div class="inline">
+              <select id="a-amount" aria-label="Amount">
+                <option value="500">$500</option>
+                <option value="2000" selected>$2,000</option>
+                <option value="10000">$10,000</option>
+                <option value="50000">$50,000</option>
+              </select>
+              <button id="a-donate">Give</button>
+            </div>
+          </div>
+          <div class="action">
+            <span>Share an idea</span>
+            <div class="inline">
+              <input id="a-idea" maxlength="80" placeholder="e.g. Grow food on every rooftop" autocomplete="off" />
+              <button id="a-share">Share</button>
+            </div>
+            <p class="muted" id="a-idea-status" hidden></p>
+          </div>
+          <div class="action">
+            <button id="a-friends">Meet new people</button>
+          </div>
+
+          <h3>Your businesses</h3>
+          <ul class="list" id="you-businesses"><li class="muted">None yet.</li></ul>
+        </section>
+      </aside>
+
+      <section class="mapwrap">
+        <div class="layers" id="layers" aria-label="Map layer"></div>
+        <div class="map">
+          <canvas id="canvas" aria-label="Map of the world"></canvas>
+          <div class="hint" id="hint" hidden>Click to choose where you live</div>
+          <div class="tooltip" id="tooltip" hidden></div>
+        </div>
+        <div class="legend">
+          <div class="legend-bar" id="legend-bar"></div>
+          <div class="legend-scale"><span id="legend-min"></span><span id="legend-max"></span></div>
+          <p class="muted" id="legend-desc"></p>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <section class="card">
+          <h2>Your impact</h2>
+          <p class="headline" id="i-touched">0</p>
+          <p class="muted">people whose lives measurably differ because you exist, compared with the same world running without you.</p>
+          <dl class="kv">
+            <dt>Better off</dt><dd id="i-better">0</dd>
+            <dt>Worse off</dt><dd id="i-worse">0</dd>
+            <dt>Jobs gained</dt><dd id="i-jobs-gained">0</dd>
+            <dt>Jobs lost</dt><dd id="i-jobs-lost">0</dd>
+            <dt>Others' savings</dt><dd id="i-wealth">$0</dd>
+            <dt>Hold your idea</dt><dd id="i-idea">0</dd>
+          </dl>
+        </section>
+        <section class="card">
+          <h2>World</h2>
+          <dl class="kv">
+            <dt>People</dt><dd id="w-pop">0</dd>
+            <dt>Employment</dt><dd id="w-employment">0%</dd>
+            <dt>Average savings</dt><dd id="w-wealth">$0</dd>
+            <dt>Average wellbeing</dt><dd id="w-wellbeing">0</dd>
+          </dl>
+        </section>
+        <section class="card">
+          <h2>Events</h2>
+          <ol class="list" id="log"><li class="muted">Nothing has happened yet.</li></ol>
+        </section>
+      </aside>
+    </main>
+
+    <div class="loading" id="loading">
+      <div class="card">
+        <h2>Building the world</h2>
+        <p class="muted" id="loading-stage">Starting</p>
+        <progress id="loading-bar" max="1" value="0"></progress>
+      </div>
+    </div>
+
+    <script type="module" src="./src/ui/main.ts"></script>
+  </body>
+</html>
