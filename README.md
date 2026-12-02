@@ -69,11 +69,7 @@ State is stored as one typed array per attribute, not one object per person. Tha
 
 ## Roadmap
 
-- **Recompute only what you changed.** Simulate the world without you only inside the region your effects reach, instead of all of it.
-- **Multi-threaded tick.** Split the population across workers using `SharedArrayBuffer`.
-- **Larger worlds.** Simulate distant regions as statistical groups and generate individuals when your effects reach them, keyed by seed so the same person appears every time. This is the path to billions of people.
-- **AI minds.** Give the people closest to you language-model personalities for conversations and big life decisions. Players would use their own API key or a local model, so nobody hosting the game pays for everyone's AI usage. The same step can turn your written description into traits.
-- **Richer lives.** Households, births and deaths, moving house, relationships that change over time, and ideas that change behavior.
+Planned work is in [docs/roadmap.md](docs/roadmap.md): recomputing only what you changed, a multi-threaded tick, larger worlds, AI minds and richer lives.
 
 ## Contributing
 
