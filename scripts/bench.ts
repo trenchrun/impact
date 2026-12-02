@@ -1,8 +1,9 @@
 /** Headless benchmark: builds a world, runs it with and without a player, reports speed and impact.
  * Usage: npm run bench -- [people] [days] */
+import { applyAction } from '../src/sim/actions.ts';
 import { measureImpact } from '../src/sim/impact.ts';
-import { applyAction, enterWorld, type CharacterSpec } from '../src/sim/player.ts';
-import { generatePopulation } from '../src/sim/population.ts';
+import { enterWorld, type CharacterSpec } from '../src/sim/player.ts';
+import { cellOf, generatePopulation } from '../src/sim/population.ts';
 import { buildView } from '../src/sim/view.ts';
 import { World } from '../src/sim/world.ts';
 
@@ -35,9 +36,10 @@ const spec: CharacterSpec = {
 };
 enterWorld(world, spec);
 for (const action of [
-  { type: 'startBusiness', investment: 150_000 },
-  { type: 'donate', amount: 5_000 },
+  { type: 'startBusiness', cell: cellOf(spec.home.x, spec.home.y), investment: 150_000, wageLevel: 'market' },
+  { type: 'giveToContacts', amount: 5_000, who: 'poorest' },
   { type: 'shareIdea', text: 'Grow food on every rooftop' },
+  { type: 'promoteIdea' },
 ] as const) {
   console.log(`  > ${applyAction(world, action).message}`);
 }

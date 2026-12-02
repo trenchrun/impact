@@ -1,42 +1,25 @@
 /** Messages between the UI thread and the simulation worker. */
+import type { RawAction } from './sim/actions.ts';
 import type { ImpactSummary } from './sim/impact.ts';
-import type { CharacterSpec, PlayerAction } from './sim/player.ts';
+import type { PersonDetail, PlaceDetail, PlayerView } from './sim/inspect.ts';
+import type { CharacterSpec } from './sim/player.ts';
 import type { City } from './sim/population.ts';
 import type { Layer, WorldStats } from './sim/view.ts';
+
+export type { ActionAvailability, BusinessView, ContactView, PersonDetail, PlaceDetail, PlayerView } from './sim/inspect.ts';
+
+/** What the selection card shows: a person, or the neighborhood at a point on the map (km). */
+export type Selection = { kind: 'person'; person: number } | { kind: 'place'; x: number; y: number };
 
 export type ToWorker =
   | { type: 'init'; people: number; seed: number }
   | { type: 'enter'; spec: CharacterSpec }
-  | { type: 'action'; action: PlayerAction }
+  | { type: 'action'; action: RawAction }
   | { type: 'play'; daysPerFrame: number }
   | { type: 'pause' }
   | { type: 'step'; days: number }
-  | { type: 'layer'; layer: Layer };
-
-export interface BusinessView {
-  capacity: number;
-  headcount: number;
-  vacancies: number;
-  revenue: number;
-  wages: number;
-}
-
-export interface PlayerView {
-  name: string;
-  age: number;
-  occupation: string;
-  x: number;
-  y: number;
-  wealth: number;
-  income: number;
-  spend: number;
-  given: number;
-  idea: string | null;
-  advocating: boolean;
-  /** Friend positions, flattened [x0, y0, x1, y1, ...] in km. */
-  friends: number[];
-  businesses: BusinessView[];
-}
+  | { type: 'layer'; layer: Layer }
+  | { type: 'select'; selection: Selection | null };
 
 export type FromWorker =
   | { type: 'progress'; stage: string; pct: number }
@@ -49,6 +32,7 @@ export type FromWorker =
       grid: Float32Array;
       counts: Uint32Array;
       player: PlayerView | null;
+      selection: PersonDetail | PlaceDetail | null;
       running: boolean;
       msPerDay: number;
     }

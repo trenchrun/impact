@@ -1,42 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { applyAction } from '../src/sim/actions.ts';
 import { measureImpact } from '../src/sim/impact.ts';
-import { applyAction, enterWorld, type CharacterSpec } from '../src/sim/player.ts';
-import { generatePopulation } from '../src/sim/population.ts';
+import { enterWorld } from '../src/sim/player.ts';
+import { cellOf, generatePopulation } from '../src/sim/population.ts';
 import { buildView } from '../src/sim/view.ts';
 import { World } from '../src/sim/world.ts';
+import { exactDiff, run, testCharacter } from './helpers.ts';
 
 const N = 20_000;
 const pop = generatePopulation(N, 7);
-
-function run(world: World, days: number): World {
-  for (let d = 0; d < days; d++) world.tick();
-  return world;
-}
-
-function exactDiff(a: World, b: World): number {
-  let count = 0;
-  for (let i = 0; i < a.pop.n; i++) {
-    if (
-      a.s.wealth[i] !== b.s.wealth[i] ||
-      a.s.employer[i] !== b.s.employer[i] ||
-      a.s.wellbeing[i] !== b.s.wellbeing[i] ||
-      a.s.idea[i] !== b.s.idea[i]
-    ) {
-      count++;
-    }
-  }
-  return count;
-}
-
-const spec: CharacterSpec = {
-  name: 'Test',
-  age: 30,
-  description: '',
-  occupation: 'entrepreneur',
-  traits: { sociability: 0.8, ambition: 0.8, generosity: 0.5, charisma: 0.9 },
-  wealth: 200_000,
-  home: { x: pop.cities[0].x, y: pop.cities[0].y },
-};
+const spec = testCharacter(pop);
+const home = cellOf(spec.home.x, spec.home.y);
 
 describe('determinism', () => {
   it('the same seed produces the same population', () => {
@@ -76,7 +50,7 @@ describe('counterfactual impact', () => {
     const world = World.create(pop);
     const without = world.clone();
     enterWorld(world, spec);
-    expect(applyAction(world, { type: 'startBusiness', investment: 150_000 }).ok).toBe(true);
+    expect(applyAction(world, { type: 'startBusiness', cell: home, investment: 150_000, wageLevel: 'market' }).ok).toBe(true);
     run(world, 120);
     run(without, 120);
     const impact = measureImpact(world, without);
@@ -98,8 +72,8 @@ describe('counterfactual impact', () => {
   it('cannot spend money you do not have', () => {
     const world = World.create(pop);
     enterWorld(world, { ...spec, wealth: 1_000 });
-    expect(applyAction(world, { type: 'donate', amount: 5_000 }).ok).toBe(false);
-    expect(applyAction(world, { type: 'startBusiness', investment: 5_000 }).ok).toBe(false);
+    expect(applyAction(world, { type: 'giveToContacts', amount: 5_000, who: 'poorest' }).ok).toBe(false);
+    expect(applyAction(world, { type: 'startBusiness', cell: home, investment: 5_000, wageLevel: 'market' }).ok).toBe(false);
   });
 });
 

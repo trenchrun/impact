@@ -28,13 +28,20 @@ Implementation plans live in `feature-plans/<feature-id>/`: a `summary.md` and o
   - `rng.ts`: keyed randomness and the purpose ids
   - `population.ts`: the static population (people, places, ties), shared by both worlds
   - `world.ts`: the dynamic state and the daily tick (economy, labor market, wellbeing, ideas)
-  - `player.ts`: the character and its actions. The player exists only in the factual world.
+  - `player.ts`: the character and their contacts. The player exists only in the factual world.
+  - `actions.ts`: the action catalog (`ACTIONS`), and parsing, validating and applying actions
+  - `commitments.ts`: ongoing commitments, the weekly hours budget and the tick's player phases
+  - `ideas.ts`: sharing and promoting the player's idea
+  - `people.ts`: actions aimed at specific people: gifts, regular support and loans
+  - `places.ts`: actions aimed at a neighborhood or your home: gifts to its poorest, moving, where you shop and how much you spend
+  - `business.ts`: actions on the businesses you run: opening, expanding, wages, hiring, firing and closing
   - `impact.ts`: compares the world with the player against the world without
   - `view.ts`: aggregates a world into the fixed-size map grid and headline stats
+  - `inspect.ts`: what the views show of the player, a person and a neighborhood in both worlds, with capped lists and action availability
   - `config.ts`: tuning constants, with units
 - `src/worker.ts`: owns both worlds and the clock, and sends the UI aggregated frames.
 - `src/protocol.ts`: the messages between the UI and the worker.
-- `src/ui/`: the page: map canvas, panels and controls. `format.ts`, `colors.ts` and the domain functions in `map.ts` are pure.
+- `src/ui/`: the page: map canvas, panels and controls. `format.ts`, `colors.ts`, `forms.ts` (catalog actions as menus and form fields) and the domain functions in `map.ts` are pure.
 - `scripts/bench.ts` is the headless benchmark. Vitest suites live in `test/`.
 
 Rules:

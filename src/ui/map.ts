@@ -1,4 +1,5 @@
-/** Canvas map: the layer heatmap plus cities, your home and the people you know. */
+/** Canvas map: the layer heatmap plus cities, your home, the people you know and the selected person or neighborhood. */
+import { CELL_KM, ECON_GRID } from '../sim/config.ts';
 import type { City } from '../sim/population.ts';
 import type { Layer } from '../sim/view.ts';
 import { currentMode, divergingColor, sequentialColor } from './colors.ts';
@@ -22,6 +23,11 @@ export const LAYER_INFO: Record<Layer, { label: string; description: string }> =
     description: 'Total wellbeing in the world with you minus the same world without you. Blue: better off. Red: worse off.',
   },
 };
+
+/** The center of an economic cell, in km. */
+export function cellCenter(cell: number): { x: number; y: number } {
+  return { x: ((cell % ECON_GRID) + 0.5) * CELL_KM, y: (Math.floor(cell / ECON_GRID) + 0.5) * CELL_KM };
+}
 
 function percentile(sorted: Float32Array, p: number): number {
   if (sorted.length === 0) return 0;
@@ -125,8 +131,10 @@ export class MapView {
   regionKm = 100;
   viewGrid = 200;
   home: { x: number; y: number } | null = null;
-  /** Flattened [x0, y0, x1, y1, ...] in km. */
-  friends: number[] = [];
+  /** Positions in km of the people you know. */
+  contacts: readonly { x: number; y: number }[] = [];
+  /** A person (position in km) or a neighborhood (economic cell) to mark. */
+  selected: { kind: 'person'; x: number; y: number } | { kind: 'place'; cell: number } | null = null;
   domain: Domain | null = null;
 
   private readonly canvas: HTMLCanvasElement;
@@ -195,25 +203,25 @@ export class MapView {
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.offscreen, 0, 0, size, size);
 
-    if (this.home && this.friends.length) {
+    if (this.home && this.contacts.length) {
       const hx = this.home.x * scale;
       const hy = this.home.y * scale;
       ctx.strokeStyle = ink;
       ctx.globalAlpha = 0.3;
       ctx.lineWidth = dpr;
       ctx.beginPath();
-      for (let i = 0; i < this.friends.length; i += 2) {
+      for (const c of this.contacts) {
         ctx.moveTo(hx, hy);
-        ctx.lineTo(this.friends[i] * scale, this.friends[i + 1] * scale);
+        ctx.lineTo(c.x * scale, c.y * scale);
       }
       ctx.stroke();
       ctx.globalAlpha = 1;
       ctx.fillStyle = ink;
       ctx.strokeStyle = surface;
       ctx.lineWidth = 1.5 * dpr;
-      for (let i = 0; i < this.friends.length; i += 2) {
+      for (const c of this.contacts) {
         ctx.beginPath();
-        ctx.arc(this.friends[i] * scale, this.friends[i + 1] * scale, 2.5 * dpr, 0, Math.PI * 2);
+        ctx.arc(c.x * scale, c.y * scale, 2.5 * dpr, 0, Math.PI * 2);
         ctx.stroke();
         ctx.fill();
       }
@@ -238,6 +246,24 @@ export class MapView {
       ctx.fill();
       ctx.lineWidth = 2.5 * dpr;
       ctx.strokeStyle = surface;
+      ctx.stroke();
+    }
+
+    const sel = this.selected;
+    if (sel) {
+      ctx.beginPath();
+      if (sel.kind === 'person') {
+        ctx.arc(sel.x * scale, sel.y * scale, 9 * dpr, 0, Math.PI * 2);
+      } else {
+        const cellPx = (this.regionKm / ECON_GRID) * scale;
+        ctx.rect((sel.cell % ECON_GRID) * cellPx, Math.floor(sel.cell / ECON_GRID) * cellPx, cellPx, cellPx);
+      }
+      // An ink line over a surface-colored halo, so the marker reads on any layer color.
+      ctx.lineWidth = 5 * dpr;
+      ctx.strokeStyle = surface;
+      ctx.stroke();
+      ctx.lineWidth = 2 * dpr;
+      ctx.strokeStyle = ink;
       ctx.stroke();
     }
   }

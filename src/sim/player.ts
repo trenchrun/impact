@@ -1,9 +1,11 @@
-/** The player's character and actions. The player exists only in the factual world; the counterfactual is
+/** The player's character and their contacts. The player exists only in the factual world; the counterfactual is
  * a copy taken when they arrive. */
-import { LABOR_SHARE, MAX_PLAYER_FIRMS, RETIRE_AGE, WORK_AGE } from './config.ts';
+import type { ActionResult } from './actions.ts';
+import { endCommitment, money, type Commitment } from './commitments.ts';
+import { BEFRIEND_P, MAX_CONTACTS } from './config.ts';
 import { ageOn, cellOf, nameOf, pickContact } from './population.ts';
 import { P, rnd } from './rng.ts';
-import type { Player, World } from './world.ts';
+import { LINK, type Player, type World } from './world.ts';
 
 export interface Traits {
   sociability: number;
@@ -34,30 +36,69 @@ export interface CharacterSpec {
   home: { x: number; y: number };
 }
 
-export type PlayerAction =
-  | { type: 'startBusiness'; investment: number }
-  | { type: 'donate'; amount: number }
-  | { type: 'shareIdea'; text: string }
-  | { type: 'stopAdvocating' }
-  | { type: 'makeFriends' };
-
-export interface ActionResult {
-  ok: boolean;
-  message: string;
-}
-
-const money = (v: number) => `$${Math.round(v).toLocaleString('en-US')}`;
-
 /** The player's entity id for keyed randomness: one past the last person. */
-function playerEntity(world: World): number {
+export function playerEntity(world: World): number {
   return world.pop.n;
 }
 
-function addFriends(world: World, player: Player, count: number): number {
+/** Your age in years today. */
+export function playerAge(world: World, player: Player): number {
+  return player.spec.age + Math.floor(world.s.day / 365);
+}
+
+/** Adds a contact and sets their FRIEND flag; false if already a contact or at MAX_CONTACTS. */
+export function addContact(world: World, player: Player, person: number): boolean {
+  if (player.ties.length >= MAX_CONTACTS || player.ties.includes(person)) return false;
+  player.ties.push(person);
+  world.s.link[person] |= LINK.FRIEND;
+  return true;
+}
+
+/** Removes a contact and clears their link flags; false if they weren't one. */
+export function removeContact(world: World, player: Player, person: number): boolean {
+  const index = player.ties.indexOf(person);
+  if (index < 0) return false;
+  player.ties.splice(index, 1);
+  world.s.link[person] = 0;
+  return true;
+}
+
+/** Tries to befriend the person; the chance grows with both your sociabilities, and a retry on the same day gets the same answer. */
+export function befriend(world: World, player: Player, person: number): ActionResult {
+  const { pop, s } = world;
+  const name = nameOf(pop.seed, person);
+  const chance = Math.min(1, BEFRIEND_P * (0.5 + player.spec.traits.sociability) * (0.5 + pop.sociability[person]));
+  if (rnd(pop.seed, person, s.day, P.BEFRIEND) >= chance) return { ok: false, message: `${name} wasn't interested today.` };
+  addContact(world, player, person);
+  return { ok: true, message: `You and ${name} became friends. You now know ${player.ties.length} people.` };
+}
+
+/** What unfriending someone stops doing for them; a loan to them stays. */
+const ENDED_BY_UNFRIEND: Partial<Record<Commitment['kind'], string>> = {
+  spendTime: 'spending time with them',
+  mentor: 'mentoring them',
+  jobHelp: 'helping them find a job',
+};
+
+/** Stops being friends with a contact, ending the commitments that need the friendship. */
+export function unfriend(world: World, player: Player, person: number): ActionResult {
+  const ended: string[] = [];
+  for (const c of player.commitments.slice()) {
+    const stopped = ENDED_BY_UNFRIEND[c.kind];
+    if (stopped && 'person' in c && c.person === person && endCommitment(world, c.id).ok) ended.push(stopped);
+  }
+  removeContact(world, player, person);
+  const also = ended.length ? ` You also stopped ${ended.join(' and ')}.` : '';
+  return { ok: true, message: `You are no longer friends with ${nameOf(world.pop.seed, person)}.${also}` };
+}
+
+/** Meets up to `count` people near home, stopping at MAX_CONTACTS; returns how many were new contacts. */
+export function meetPeople(world: World, player: Player, count: number): number {
   const { pop, s } = world;
   const entity = playerEntity(world);
-  const start = player.ties.length;
-  for (let k = start; k < start + count; k++) {
+  let added = 0;
+  for (let met = 0; met < count && player.ties.length < MAX_CONTACTS; met++) {
+    const k = player.metCount++;
     // Draw three candidates and keep the one closest to your age.
     let best = -1;
     let bestGap = Infinity;
@@ -69,139 +110,75 @@ function addFriends(world: World, player: Player, count: number): number {
         bestGap = gap;
       }
     }
-    player.ties.push(best);
-    s.friend[best] = 1;
+    if (addContact(world, player, best)) added++;
   }
-  return count;
+  return added;
+}
+
+/** Daily income from your occupation: your employer's wage, or else the local wage where you live, times the occupation's wage factor. */
+export function occupationIncome(world: World, player: Player): number {
+  const base = player.employer >= 0 ? world.s.firms.wage[player.employer] : world.s.cellWage[player.cell];
+  return base * OCCUPATIONS[player.spec.occupation].wageFactor;
+}
+
+function leaveEmployer(world: World, player: Player): void {
+  if (player.employer >= 0) world.s.firms.headcount[player.employer]--;
+  player.employer = -1;
+}
+
+/** Leaves your job, real or abstract: you become unemployed, on the unemployed income from now on. */
+export function loseJob(world: World, player: Player): void {
+  leaveEmployer(world, player);
+  player.spec.occupation = 'unemployed';
+  player.income = occupationIncome(world, player);
+}
+
+/** Leaves any current employer for an opening at `firm` as an employee, or still a professional, paid its wage times that factor. */
+export function takeJob(world: World, player: Player, firm: number): ActionResult {
+  const F = world.s.firms;
+  leaveEmployer(world, player);
+  player.employer = firm;
+  if (player.spec.occupation !== 'professional') player.spec.occupation = 'employee';
+  F.headcount[firm]++;
+  if (F.vacancies[firm] > 0) F.vacancies[firm]--;
+  player.income = occupationIncome(world, player);
+  return { ok: true, message: `You took a job at firm ${firm}, paying ${money(player.income)} a day.` };
+}
+
+/** Quits your job, real or abstract. */
+export function quitJob(world: World, player: Player): ActionResult {
+  const firm = player.employer;
+  loseJob(world, player);
+  const where = firm >= 0 ? ` at firm ${firm}` : '';
+  return { ok: true, message: `You quit your job${where}. Your income is now ${money(player.income)} a day.` };
 }
 
 /** Place a character into the world. Call on the factual world only. */
 export function enterWorld(world: World, spec: CharacterSpec): Player {
   const cell = cellOf(spec.home.x, spec.home.y);
   const player: Player = {
-    spec,
+    spec: { ...spec },
     x: spec.home.x,
     y: spec.home.y,
     cell,
     ties: [],
+    metCount: 0,
     wealth: spec.wealth,
-    income: world.s.cellWage[cell] * OCCUPATIONS[spec.occupation].wageFactor,
+    income: 0,
     spend: 0,
+    shopCell: null,
+    spendLevel: 'normal',
     firms: [],
+    employer: -1,
     idea: null,
-    advocating: false,
+    introductions: [],
+    commitments: [],
+    nextCommitmentId: 1,
     given: 0,
+    events: [],
   };
+  player.income = occupationIncome(world, player);
   world.player = player;
-  addFriends(world, player, Math.round(10 + spec.traits.sociability * 40));
+  meetPeople(world, player, Math.round(10 + spec.traits.sociability * 40));
   return player;
-}
-
-export function applyAction(world: World, action: PlayerAction): ActionResult {
-  const player = world.player;
-  if (!player) return { ok: false, message: 'Create a character first.' };
-  switch (action.type) {
-    case 'startBusiness':
-      return startBusiness(world, player, action.investment);
-    case 'donate':
-      return donate(world, player, action.amount);
-    case 'shareIdea':
-      return shareIdea(world, player, action.text);
-    case 'stopAdvocating':
-      player.advocating = false;
-      return { ok: true, message: 'You stopped promoting your idea. It now lives or dies on its own.' };
-    case 'makeFriends': {
-      const added = addFriends(world, player, Math.round(4 + player.spec.traits.sociability * 8));
-      return { ok: true, message: `You got to know ${added} new people. You now know ${player.ties.length}.` };
-    }
-  }
-}
-
-function startBusiness(world: World, player: Player, investment: number): ActionResult {
-  const { pop, s } = world;
-  const F = s.firms;
-  if (!(investment > 0)) return { ok: false, message: 'Choose how much to invest.' };
-  if (investment > player.wealth) return { ok: false, message: `You only have ${money(player.wealth)}.` };
-  if (F.count >= F.cell.length) return { ok: false, message: 'You already run as many businesses as this world supports.' };
-  if (player.firms.length >= MAX_PLAYER_FIRMS) return { ok: false, message: 'Too many businesses.' };
-
-  const { ambition, generosity } = player.spec.traits;
-  const c = player.cell;
-  const f = F.count++;
-  player.wealth -= investment;
-  F.cell[f] = c;
-  F.capacity[f] = Math.min(400, Math.round(3 + ambition * 20 + investment / 25000));
-  F.wage[f] = s.cellWage[c] * (0.9 + 0.3 * generosity);
-  F.unitCost[f] = F.wage[f];
-  // A new business takes part of local demand from existing ones (displacement)
-  // and brings in some new demand from outside, scaled by investment and drive.
-  F.weight[f] = F.capacity[f] * 0.5;
-  F.ext[f] = investment * 0.012 * (0.5 + ambition);
-  F.playerOwned[f] = 1;
-  s.cellWeight[c] += F.weight[f];
-  s.cellFirms[c].push(f);
-  const localShare = (s.cellDemand[c] * F.weight[f]) / s.cellWeight[c];
-  F.revEma[f] = F.ext[f] + localShare;
-  F.revenue[f] = F.revEma[f];
-  F.vacancies[f] = Math.min(F.capacity[f], Math.floor((F.revEma[f] * LABOR_SHARE) / F.unitCost[f]));
-  player.firms.push(f);
-
-  // You hire people you know first.
-  const hiredNames: string[] = [];
-  for (const t of player.ties) {
-    if (F.vacancies[f] <= 0) break;
-    const age = ageOn(pop, t, s.day);
-    if (s.employer[t] >= 0 || age < WORK_AGE || age >= RETIRE_AGE) continue;
-    s.employer[t] = f;
-    F.headcount[f]++;
-    F.vacancies[f]--;
-    hiredNames.push(nameOf(pop.seed, t));
-  }
-  const hiredText = hiredNames.length
-    ? ` You hired ${hiredNames.length === 1 ? 'someone you know' : `${hiredNames.length} people you know`}: ${hiredNames.slice(0, 2).join(' and ')}${hiredNames.length > 2 ? ' and others' : ''}.`
-    : ' None of the people you know needed a job.';
-  return {
-    ok: true,
-    message: `You invested ${money(investment)} in a business with room for ${F.capacity[f]} workers and ${F.vacancies[f]} open positions left.${hiredText}`,
-  };
-}
-
-function donate(world: World, player: Player, amount: number): ActionResult {
-  const { pop, s } = world;
-  if (!(amount > 0)) return { ok: false, message: 'Choose an amount to give.' };
-  if (amount > player.wealth) return { ok: false, message: `You only have ${money(player.wealth)}.` };
-  const adults = [...new Set(player.ties)].filter((t) => ageOn(pop, t, s.day) >= WORK_AGE);
-  if (adults.length === 0) return { ok: false, message: 'You do not know any adults to give to yet.' };
-  adults.sort((a, b) => s.wealth[a] - s.wealth[b]);
-  const recipients = adults.slice(0, 5);
-  const each = amount / recipients.length;
-  for (const t of recipients) s.wealth[t] += each;
-  player.wealth -= amount;
-  player.given += amount;
-  return {
-    ok: true,
-    message: `You gave ${money(each)} each to the ${recipients.length} people you know who were struggling most, including ${nameOf(pop.seed, recipients[0])}.`,
-  };
-}
-
-function shareIdea(world: World, player: Player, text: string): ActionResult {
-  const { pop, s } = world;
-  const idea = text.trim();
-  if (!idea) return { ok: false, message: 'Write the idea down first.' };
-  if (player.idea) return { ok: false, message: `You are already spreading "${player.idea}". One cause at a time for now.` };
-  player.idea = idea;
-  player.advocating = true;
-  s.ideaStrength = 0.25 + 0.75 * player.spec.traits.charisma;
-  let convinced = 0;
-  for (const t of player.ties) {
-    if (!s.idea[t] && rnd(pop.seed, t, s.day, P.IDEA_SEED) < 0.8 * s.ideaStrength * pop.openness[t]) {
-      s.idea[t] = 1;
-      convinced++;
-    }
-  }
-  s.ideaCount += convinced;
-  return {
-    ok: true,
-    message: `You told the people you know about "${idea}". ${convinced} of them were convinced right away.`,
-  };
 }

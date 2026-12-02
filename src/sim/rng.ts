@@ -64,5 +64,11 @@ export const P = {
   IDEA_SEED: 52,
   ADVOCACY: 53,
   PLAYER_TIE: 60,
+  BEFRIEND: 61,
+  PERSUADE: 62,
+  JOB_HELP: 63,
+  CAMPAIGN: 64,
+  PLAYER_LAYOFF: 65,
+  INTRO: 66,
   NAME: 70,
 } as const;

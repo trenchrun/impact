@@ -72,50 +72,21 @@
         </section>
 
         <section class="card" id="you" hidden>
-          <h2 id="you-name"></h2>
+          <div class="card-head" id="you-head"><h2 id="you-name"></h2></div>
           <p class="muted" id="you-meta"></p>
           <p class="quote" id="you-description" hidden></p>
           <dl class="kv" id="you-stats"></dl>
 
-          <h3>Act</h3>
-          <div class="action">
-            <span>Start a business in your neighborhood</span>
-            <div class="inline">
-              <select id="a-invest" aria-label="Investment">
-                <option value="25000">Invest $25k</option>
-                <option value="50000" selected>Invest $50k</option>
-                <option value="100000">Invest $100k</option>
-                <option value="250000">Invest $250k</option>
-              </select>
-              <button id="a-business">Start</button>
-            </div>
-          </div>
-          <div class="action">
-            <span>Give money to people you know who are struggling</span>
-            <div class="inline">
-              <select id="a-amount" aria-label="Amount">
-                <option value="500">$500</option>
-                <option value="2000" selected>$2,000</option>
-                <option value="10000">$10,000</option>
-                <option value="50000">$50,000</option>
-              </select>
-              <button id="a-donate">Give</button>
-            </div>
-          </div>
-          <div class="action">
-            <span>Share an idea</span>
-            <div class="inline">
-              <input id="a-idea" maxlength="80" placeholder="e.g. Grow food on every rooftop" autocomplete="off" />
-              <button id="a-share">Share</button>
-            </div>
-            <p class="muted" id="a-idea-status" hidden></p>
-          </div>
-          <div class="action">
-            <button id="a-friends">Meet new people</button>
-          </div>
+          <h3>Commitments</h3>
+          <ul class="list" id="you-commitments"></ul>
 
           <h3>Your businesses</h3>
-          <ul class="list" id="you-businesses"><li class="muted">None yet.</li></ul>
+          <ul class="list" id="you-businesses"></ul>
+        </section>
+
+        <section class="card" id="people" hidden>
+          <h2>People you know <span class="muted" id="people-count"></span></h2>
+          <ul class="list people links" id="contacts"></ul>
         </section>
       </aside>
 
@@ -147,6 +118,7 @@
             <dt>Hold your idea</dt><dd id="i-idea">0</dd>
           </dl>
         </section>
+        <section class="card" id="selection" hidden></section>
         <section class="card">
           <h2>World</h2>
           <dl class="kv">

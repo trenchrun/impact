@@ -27,6 +27,22 @@ Open the URL Vite prints. The world defaults to 1,000,000 people. You can choose
 
 You need Node 22.18 or later. The benchmark runs TypeScript directly with Node.
 
+## What you can do
+
+Every action is aimed at someone or somewhere. Click the map to open a neighborhood's panel, with its firms and neediest residents. Click a person in any list to open their card. Each lists the actions you can take there; the rest are on your own card.
+
+| Group | Actions |
+|---|---|
+| **People** | Meet new people, befriend or unfriend someone, spend time with a friend, mentor them, help them find a job, introduce two people you know to each other |
+| **Money** | Give to one person, to the poorest people you know or to a neighborhood's poorest; support someone every week; lend money they repay from their income |
+| **Ideas** | Share an idea, keep promoting it, persuade one person, run a campaign in a neighborhood |
+| **Work & business** | Start a business, expand it, set its wage, hire or fire someone, close it; take a job at a firm with an opening, or quit yours |
+| **Home & spending** | Move home, choose where you shop and how much you spend |
+
+Some actions happen once. Others are ongoing commitments, such as weekly support, mentoring or a campaign. A commitment runs every day until you end it, until it completes (a loan is repaid, a job is found), or until you can no longer pay for it.
+
+Your week has a fixed number of free hours. Your job, each business you run and each commitment take some of them. An action you can't take, for lack of time, money or anything else, stays listed with the reason.
+
 ## What's simulated
 
 | Layer | Model |
@@ -52,28 +68,31 @@ Rule 4 is what makes impact measurable. With an ordinary random-number generator
 
 ```
 src/
-  sim/            pure TypeScript, no DOM: runs in a Web Worker, in Node and in tests
-    rng.ts        keyed randomness
-    population.ts people, places and relationships (static, shared by both worlds)
-    world.ts      economy, wellbeing, ideas, and the daily tick
-    player.ts     your character and actions
-    impact.ts     world with you minus world without you
-    view.ts       aggregates the world into a fixed-size map grid
-  worker.ts       runs both worlds off the UI thread
-  ui/             map, panels and controls
-scripts/bench.ts  headless benchmark
-test/             determinism, zero impact without a player, local divergence, economy stability
+  sim/              pure TypeScript, no DOM: runs in a Web Worker, in Node and in tests
+    rng.ts          keyed randomness
+    population.ts   people, places and relationships (static, shared by both worlds)
+    world.ts        economy, wellbeing, ideas, and the daily tick
+    player.ts       your character and the people you know
+    actions.ts      the catalog of actions you can take, and the checks they go through
+    commitments.ts  ongoing commitments and your weekly hours
+    ideas.ts        sharing and promoting your idea
+    people.ts       money, time, help and introductions for the people you pick
+    places.ts       gifts to a neighborhood, moving home, and where and how much you spend
+    business.ts     the businesses you run
+    impact.ts       world with you minus world without you
+    view.ts         aggregates the world into a fixed-size map grid
+    inspect.ts      what you, a person or a neighborhood look like, with you and without you
+  worker.ts         runs both worlds off the UI thread
+  ui/               map, panels and controls
+scripts/bench.ts    headless benchmark
+test/               determinism, zero impact without a player, local divergence, economy stability
 ```
 
 State is stored as one typed array per attribute, not one object per person. That keeps a million people at about 150 bytes each and maps directly onto a future Rust/WASM or GPU core.
 
 ## Roadmap
 
-- **Recompute only what you changed.** Simulate the world without you only inside the region your effects reach, instead of all of it.
-- **Multi-threaded tick.** Split the population across workers using `SharedArrayBuffer`.
-- **Larger worlds.** Simulate distant regions as statistical groups and generate individuals when your effects reach them, keyed by seed so the same person appears every time. This is the path to billions of people.
-- **AI minds.** Give the people closest to you language-model personalities for conversations and big life decisions. Players would use their own API key or a local model, so nobody hosting the game pays for everyone's AI usage. The same step can turn your written description into traits.
-- **Richer lives.** Households, births and deaths, moving house, relationships that change over time, and ideas that change behavior.
+Planned work is in [docs/roadmap.md](docs/roadmap.md): recomputing only what you changed, a multi-threaded tick, larger worlds, AI minds and richer lives.
 
 ## Contributing
 
