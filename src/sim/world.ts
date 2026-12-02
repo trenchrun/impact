@@ -3,11 +3,12 @@
 import {
   BASE_WAGE,
   BENEFIT_RATE,
+  CLOSE_FRIEND_BONUS,
   COLD_SEARCH_P,
   ECON_GRID,
   FIRM_HEADROOM,
+  FIRM_MAX_CAPACITY,
   FRIEND_BONUS,
-  ADVOCACY_P,
   IDEA_BASE_P,
   IDEA_FORGET,
   IDEA_SAMPLES,
@@ -20,11 +21,13 @@ import {
   REV_SMOOTHING,
   SAVINGS_TARGET_DAYS,
   SPEND_ADJUST,
+  SPEND_LEVELS,
   SUPPORT_TIES,
   WELLBEING_RATE,
   WORK_AGE,
 } from './config.ts';
-import type { CharacterSpec } from './player.ts';
+import { runIdeaPhase, runPlayerPhase, spreadsIdeas, type Commitment } from './commitments.ts';
+import { occupationIncome, type CharacterSpec } from './player.ts';
 import { ageOn, type Population, type ProgressFn } from './population.ts';
 import { P, normal, rnd } from './rng.ts';
 
@@ -56,17 +59,51 @@ export interface Player {
   x: number;
   y: number;
   cell: number;
-  /** The people you know (indices into the population). */
+  /** The people you know (indices into the population), without duplicates and at most MAX_CONTACTS. */
   ties: number[];
+  /** People met so far, including ones you already knew; keys the draws for whom you meet next. */
+  metCount: number;
   wealth: number;
   /** Daily income from your occupation. */
   income: number;
-  /** What you spent yesterday, into your local economy. */
+  /** What you spent yesterday, into the economy of the cell where you shop. */
   spend: number;
+  /** Cell where your daily spending becomes demand; null means wherever you live. */
+  shopCell: number | null;
+  spendLevel: SpendLevel;
   firms: number[];
+  /** Firm you work at, or -1; the job you start with is abstract, paid from outside the simulated economy. */
+  employer: number;
   idea: string | null;
-  advocating: boolean;
+  /** Pairs of contacts you introduced, who pass each other job openings and your idea; in slot order, at most MAX_INTRODUCTIONS. */
+  introductions: { a: number; b: number }[];
+  /** Ongoing commitments, in id order. */
+  commitments: Commitment[];
+  /** Id for the next commitment; ids are never reused. */
+  nextCommitmentId: number;
+  /** Money given away in $: gifts and support, not loans. */
   given: number;
+  /** What happened to your commitments during the tick, oldest first, until the worker drains them. */
+  events: PlayerEvent[];
+}
+
+/** How much of your usual daily spending you spend (see SPEND_LEVELS). */
+export type SpendLevel = keyof typeof SPEND_LEVELS;
+
+/** Something a commitment did during the tick, for the activity log. */
+export interface PlayerEvent {
+  day: number;
+  text: string;
+  ok: boolean;
+}
+
+/** Bit flags of a person's relationship with the player: a contact, and a close friend you spend time with. */
+export const LINK = { FRIEND: 1, CLOSE: 2 } as const;
+
+/** Wellbeing bonus for each combination of link flags. */
+const LINK_BONUS = new Float32Array(256);
+for (let flags = 0; flags < 256; flags++) {
+  LINK_BONUS[flags] = flags & LINK.CLOSE ? CLOSE_FRIEND_BONUS : flags & LINK.FRIEND ? FRIEND_BONUS : 0;
 }
 
 export interface WorldState {
@@ -81,14 +118,19 @@ export interface WorldState {
   ideaNext: Uint8Array;
   ideaCount: number;
   ideaStrength: number;
-  /** 1 if this person is a friend of the player (only ever set in the factual world). */
-  friend: Uint8Array;
+  /** Education level 0-3 (see Population.edu), which mentoring can raise. */
+  edu: Uint8Array;
+  /** Per person, LINK flags of their relationship with the player (only ever set in the factual world). */
+  link: Uint8Array;
   cellWage: Float32Array;
   cellWeight: Float64Array;
   cellDemand: Float64Array;
   cellFirms: number[][];
   firms: Firms;
 }
+
+/** The highest education level. */
+export const TOP_EDU = 3;
 
 export function wageMultiplier(edu: number): number {
   return 0.8 + 0.15 * edu;
@@ -144,7 +186,8 @@ function cloneState(s: WorldState): WorldState {
     ideaNext: s.ideaNext.slice(),
     ideaCount: s.ideaCount,
     ideaStrength: s.ideaStrength,
-    friend: s.friend.slice(),
+    edu: s.edu.slice(),
+    link: s.link.slice(),
     cellWage: s.cellWage.slice(),
     cellWeight: s.cellWeight.slice(),
     cellDemand: s.cellDemand.slice(),
@@ -157,7 +200,7 @@ function wellbeingTarget(pop: Population, s: WorldState, i: number, age: number,
   const security = s.employer[i] >= 0 ? 1 : age < WORK_AGE || age >= RETIRE_AGE ? 0.8 : 0.2;
   const w = s.wealth[i];
   const wealthScore = age < WORK_AGE ? 0.6 : Math.min(1, Math.log10(1 + (w > 0 ? w : 0)) / 6);
-  const t = 0.35 * security + 0.25 * wealthScore + 0.3 * support + 0.1 * pop.sociability[i] + (s.friend[i] ? FRIEND_BONUS : 0);
+  const t = 0.35 * security + 0.25 * wealthScore + 0.3 * support + 0.1 * pop.sociability[i] + LINK_BONUS[s.link[i]];
   return t > 1 ? 1 : t;
 }
 
@@ -206,7 +249,7 @@ function initState(pop: Population, onProgress?: ProgressFn): WorldState {
     while (slots < workers * 0.97) {
       const f = sizes.length;
       const u = rnd(seed, f, 0, P.FIRM_SIZE) || 1e-9;
-      const size = Math.min(400, Math.floor(2 / Math.pow(u, 0.9)));
+      const size = Math.min(FIRM_MAX_CAPACITY, Math.floor(2 / Math.pow(u, 0.9)));
       sizes.push(size);
       firmCell.push(c);
       firmWage.push(cellWage[c] * Math.exp(0.15 * normal(seed, f, 0, P.FIRM_WAGE)));
@@ -245,6 +288,7 @@ function initState(pop: Population, onProgress?: ProgressFn): WorldState {
   }
 
   // 3. Income and savings.
+  const edu = pop.edu.slice();
   const income = new Float32Array(n);
   const wealth = new Float64Array(n);
   const cellDemand = new Float64Array(cells);
@@ -253,7 +297,7 @@ function initState(pop: Population, onProgress?: ProgressFn): WorldState {
     const f = employer[i];
     let inc = 0;
     if (f >= 0) {
-      inc = F.wage[f] * wageMultiplier(pop.edu[i]);
+      inc = F.wage[f] * wageMultiplier(edu[i]);
       F.bill[f] += inc;
     } else if (age >= RETIRE_AGE) inc = cellWage[pop.cell[i]] * PENSION_RATE;
     else if (age >= WORK_AGE) inc = cellWage[pop.cell[i]] * BENEFIT_RATE;
@@ -287,7 +331,8 @@ function initState(pop: Population, onProgress?: ProgressFn): WorldState {
     ideaNext: new Uint8Array(n),
     ideaCount: 0,
     ideaStrength: 0,
-    friend: new Uint8Array(n),
+    edu,
+    link: new Uint8Array(n),
     cellWage,
     cellWeight,
     cellDemand,
@@ -345,7 +390,7 @@ export class World {
       const c = pop.cell[i];
       let inc = 0;
       if (f >= 0) {
-        inc = F.wage[f] * wageMultiplier(pop.edu[i]);
+        inc = F.wage[f] * wageMultiplier(s.edu[i]);
         F.bill[f] += inc;
       } else if (age >= RETIRE_AGE) inc = s.cellWage[c] * PENSION_RATE;
       else if (age >= WORK_AGE) inc = s.cellWage[c] * BENEFIT_RATE;
@@ -356,10 +401,17 @@ export class World {
       s.cellDemand[c] += spend;
     }
     if (player) {
-      player.spend = dailySpend(player.income, player.wealth);
+      if (player.employer >= 0) {
+        player.income = occupationIncome(this, player);
+        F.bill[player.employer] += player.income;
+      }
+      const cap = player.wealth + player.income > 0 ? player.wealth + player.income : 0;
+      const spend = dailySpend(player.income, player.wealth) * SPEND_LEVELS[player.spendLevel];
+      player.spend = spend > cap ? cap : spend;
       player.wealth += player.income - player.spend;
-      s.cellDemand[player.cell] += player.spend;
+      s.cellDemand[player.shopCell ?? player.cell] += player.spend;
     }
+    runPlayerPhase(this, day, 'money');
 
     // 2. Firms see their revenue and decide whether to hire or shed workers.
     for (let f = 0; f < F.count; f++) {
@@ -400,7 +452,7 @@ export class World {
       if (age < WORK_AGE || age >= RETIRE_AGE) continue;
 
       let hired = -1;
-      if (player && s.friend[i]) {
+      if (player && s.link[i] & LINK.FRIEND) {
         for (const pf of player.firms) {
           if (F.vacancies[pf] > 0) {
             hired = pf;
@@ -428,6 +480,7 @@ export class World {
         F.headcount[hired]++;
       }
     }
+    runPlayerPhase(this, day, 'labor');
 
     // 4. Wellbeing drifts toward a target set by security, savings and your friends' mood.
     const wb = s.wellbeing;
@@ -440,13 +493,13 @@ export class World {
     s.wellbeingNext = wb;
 
     // 5. Ideas spread contact to contact and fade unless reinforced.
-    if (s.ideaCount > 0 || (player && player.advocating)) this.spreadIdeas(day);
+    if (s.ideaCount > 0 || (player && spreadsIdeas(player))) this.spreadIdeas(day);
 
     s.day = day;
   }
 
   private spreadIdeas(day: number): void {
-    const { pop, s, player } = this;
+    const { pop, s } = this;
     const { n, seed, tieStart, ties, openness } = pop;
     const idea = s.idea;
     const next = s.ideaNext;
@@ -469,14 +522,7 @@ export class World {
       }
       count += next[i];
     }
-    if (player && player.advocating) {
-      for (const t of player.ties) {
-        if (!next[t] && rnd(seed, t, day, P.ADVOCACY) < ADVOCACY_P * s.ideaStrength * openness[t]) {
-          next[t] = 1;
-          count++;
-        }
-      }
-    }
+    count += runIdeaPhase(this, day, next);
     s.idea = next;
     s.ideaNext = idea;
     s.ideaCount = count;

@@ -1,3 +1,5 @@
+import { RETIRE_AGE, WORK_AGE } from '../sim/config.ts';
+
 export function $<T extends HTMLElement = HTMLElement>(id: string): T {
   const el = document.getElementById(id);
   if (!el) throw new Error(`Missing element #${id}`);
@@ -22,4 +24,17 @@ export function fmtPct(v: number, digits = 1): string {
 
 export function fmtSigned(v: number, digits = 2): string {
   return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(digits)}`;
+}
+
+/** A person's work situation from their age and whether they have a job. */
+export function fmtJob(age: number, employed: boolean): string {
+  if (employed) return 'Employed';
+  return age < WORK_AGE ? 'Under 18' : age >= RETIRE_AGE ? 'Retired' : 'Unemployed';
+}
+
+const EDUCATION = ['None', 'School', 'College', 'Graduate'];
+
+/** Education level 0-3 as a word. */
+export function fmtEdu(edu: number): string {
+  return EDUCATION[edu] ?? String(edu);
 }

@@ -35,7 +35,7 @@ export function measureImpact(withYou: World, withoutYou: World, perCell?: Float
     const empB = b.employer[i] >= 0;
     const differs =
       dWealth > WEALTH_EPS || dWealth < -WEALTH_EPS || dWell > WELLBEING_EPS || dWell < -WELLBEING_EPS ||
-      a.employer[i] !== b.employer[i] || a.idea[i] !== b.idea[i];
+      a.employer[i] !== b.employer[i] || a.idea[i] !== b.idea[i] || a.edu[i] !== b.edu[i];
     if (!differs) continue;
     out.touched++;
     if (dWell > WELLBEING_EPS) out.betterOff++;

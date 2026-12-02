@@ -20,7 +20,8 @@ Replace the five coarse actions with about 25 fine-grained ones aimed at a perso
 
 ## AI minds
 
-Give the people closest to you language-model personalities for conversations and big life decisions. Players would use their own API key or a local model, so nobody hosting the game pays for everyone's AI usage. The same step can turn your written description into traits.
+Give the people closest to you language-model personalities for conversations and big life decisions. Players would use their own API key or a local model, so nobody hosting the game pays for everyone's AI usage. The same step can turn your written description into traits, and add a free-text layer that turns what you write into actions. That layer targets the action catalog (`ACTIONS` in `src/sim/actions.ts`), which already describes each action's parameters, costs and availability.
+
 
 ## Richer lives
 

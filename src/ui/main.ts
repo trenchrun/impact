@@ -1,12 +1,15 @@
 import './style.css';
 import type { FromWorker, PlayerView, ToWorker } from '../protocol.ts';
 import type { ImpactSummary } from '../sim/impact.ts';
-import { OCCUPATIONS, type CharacterSpec, type Occupation, type PlayerAction, type Traits } from '../sim/player.ts';
+import { OCCUPATIONS, type CharacterSpec, type Occupation, type Traits } from '../sim/player.ts';
 import type { City } from '../sim/population.ts';
 import { LAYERS, type Layer, type WorldStats } from '../sim/view.ts';
+import { ActionDialog, ActionMenu, type FormHandlers } from './actionForm.ts';
 import { currentMode, legendGradient } from './colors.ts';
+import { formSources, spendLevelLabel, type FormSources } from './forms.ts';
 import { $, fmtInt, fmtMoney, fmtPct } from './format.ts';
-import { LAYER_INFO, MapView, formatShort } from './map.ts';
+import { LAYER_INFO, MapView, cellCenter, formatShort } from './map.ts';
+import { SelectionCard, renderBusinesses, renderCommitments, renderContacts, wireCommitments, wirePersonLinks, type PanelHandlers } from './panels.ts';
 
 const worker = new Worker(new URL('../worker.ts', import.meta.url), { type: 'module' });
 const send = (msg: ToWorker) => worker.postMessage(msg);
@@ -21,6 +24,8 @@ let layer: Layer = 'population';
 let running = false;
 let home: { x: number; y: number } | null = null;
 let cities: City[] = [];
+let today = 0;
+let sources: FormSources = { contacts: [], businesses: [] };
 
 const map = new MapView($<HTMLCanvasElement>('canvas'));
 const tooltip = $('tooltip');
@@ -61,6 +66,11 @@ function placeName(x: number, y: number): string {
   }
   if (!best) return 'the countryside';
   return bestDist < 2 ? best.name : `the countryside near ${best.name}`;
+}
+
+function cellName(cell: number): string {
+  const at = cellCenter(cell);
+  return placeName(at.x, at.y);
 }
 
 function readSpec(): CharacterSpec {
@@ -135,9 +145,13 @@ canvas.addEventListener('mousemove', (e) => {
 canvas.addEventListener('mouseleave', () => (tooltip.hidden = true));
 
 canvas.addEventListener('click', (e) => {
-  if (phase !== 'create') return;
   const km = map.toKm(e.clientX, e.clientY);
   if (!km) return;
+  if (phase === 'playing') {
+    handlers.select({ kind: 'place', x: km.x, y: km.y });
+    return;
+  }
+  if (phase !== 'create') return;
   home = km;
   map.home = km;
   map.render();
@@ -147,6 +161,25 @@ canvas.addEventListener('click', (e) => {
   $<HTMLButtonElement>('enter').disabled = false;
   $('hint').hidden = true;
 });
+
+// --- Panels -----------------------------------------------------------------
+
+const forms: FormHandlers = {
+  act: (action) => send({ type: 'action', action }),
+  refuse: (message) => addLog(today, message, false),
+};
+const dialog = new ActionDialog(forms);
+const handlers: PanelHandlers = {
+  ...forms,
+  dialog,
+  select: (selection) => send({ type: 'select', selection }),
+  placeName,
+};
+const selfMenu = new ActionMenu(dialog);
+$('you-head').append(selfMenu.el);
+const selectionCard = new SelectionCard($('selection'), handlers);
+wirePersonLinks($('contacts'), handlers);
+wireCommitments($('you-commitments'), handlers);
 
 // --- Controls ---------------------------------------------------------------
 
@@ -177,6 +210,8 @@ $('enter').addEventListener('click', () => {
   phase = 'playing';
   $('create').hidden = true;
   $('you').hidden = false;
+  $('people').hidden = false;
+  $('selection').hidden = false;
   $('you-name').textContent = spec.name;
   if (spec.description) {
     $('you-description').hidden = false;
@@ -195,19 +230,6 @@ $('w-new').addEventListener('click', () => {
   url.searchParams.set('seed', String(seed));
   history.replaceState(null, '', url);
   startWorld(people, seed);
-});
-
-function act(action: PlayerAction): void {
-  send({ type: 'action', action });
-}
-
-$('a-business').addEventListener('click', () => act({ type: 'startBusiness', investment: Number($<HTMLSelectElement>('a-invest').value) }));
-$('a-donate').addEventListener('click', () => act({ type: 'donate', amount: Number($<HTMLSelectElement>('a-amount').value) }));
-$('a-friends').addEventListener('click', () => act({ type: 'makeFriends' }));
-$('a-share').addEventListener('click', () => {
-  const input = $<HTMLInputElement>('a-idea');
-  if (input.disabled) act({ type: 'stopAdvocating' });
-  else act({ type: 'shareIdea', text: input.value });
 });
 
 // --- Rendering worker frames ------------------------------------------------
@@ -239,39 +261,25 @@ function renderImpact(i: ImpactSummary): void {
   setText('i-idea', fmtInt(i.ideaHolders));
 }
 
-function renderPlayer(p: PlayerView): void {
+function renderPlayer(p: PlayerView, selected: number | null): void {
   $('you-name').textContent = p.name;
   $('you-meta').textContent = `${p.age} · ${p.occupation} · lives in ${placeName(p.x, p.y)}`;
   const rows: [string, string][] = [
     ['Savings', fmtMoney(p.wealth)],
     ['Income per day', fmtMoney(p.income)],
-    ['Spending per day', fmtMoney(p.spend)],
-    ['People you know', fmtInt(p.friends.length / 2)],
+    ['Spending per day', `${fmtMoney(p.spend)} · ${spendLevelLabel(p.spendLevel)}`],
+    ['Shopping', p.shopCell === null ? 'Where you live' : `In ${cellName(p.shopCell)}`],
+    ['People you know', fmtInt(p.contacts.length)],
+    ['Free time', `${fmtInt(p.freeHours)} h/week`],
     ['Given away', fmtMoney(p.given)],
   ];
+  if (p.job) rows.splice(2, 0, ['Job', `Firm ${p.job.firm} · ${fmtMoney(p.job.wage)}/day`]);
   $('you-stats').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
-
-  const list = $('you-businesses');
-  list.innerHTML = p.businesses.length
-    ? p.businesses
-        .map((b, i) => {
-          const profit = b.revenue - b.wages;
-          return `<li><strong>Business ${i + 1}</strong>: ${b.headcount}/${b.capacity} workers${b.vacancies ? `, ${b.vacancies} open` : ''}<br><span class="muted">Revenue ${fmtMoney(b.revenue)}/day · profit <span class="${profit >= 0 ? 'good' : 'bad'}">${fmtMoney(profit, true)}</span>/day</span></li>`;
-        })
-        .join('')
-    : '<li class="muted">None yet.</li>';
-
-  const ideaInput = $<HTMLInputElement>('a-idea');
-  const share = $<HTMLButtonElement>('a-share');
-  const status = $('a-idea-status');
-  if (p.idea) {
-    ideaInput.value = p.idea;
-    ideaInput.disabled = true;
-    share.textContent = p.advocating ? 'Stop promoting' : 'Stopped';
-    share.disabled = !p.advocating;
-    status.hidden = false;
-    status.textContent = p.advocating ? 'You keep telling people about it every day.' : 'It now spreads, or fades, on its own.';
-  }
+  selfMenu.update('self', '', p.actions, {}, sources);
+  renderCommitments($('you-commitments'), p.commitments, cellName);
+  renderBusinesses($('you-businesses'), p.businesses, sources, handlers);
+  $('people-count').textContent = `(${fmtInt(p.contacts.length)})`;
+  renderContacts($('contacts'), p.contacts, selected);
 }
 
 worker.onmessage = (event: MessageEvent<FromWorker>) => {
@@ -293,13 +301,21 @@ worker.onmessage = (event: MessageEvent<FromWorker>) => {
     case 'frame':
       if (msg.layer !== layer) return; // a stale frame from before a layer switch
       map.setGrid(msg.layer, msg.grid, msg.counts);
+      today = msg.stats.day;
+      dialog.startFrame();
       map.home = msg.player ? { x: msg.player.x, y: msg.player.y } : home;
-      map.friends = msg.player?.friends ?? [];
+      map.contacts = msg.player?.contacts ?? [];
+      map.selected = msg.selection;
       map.render();
       updateLegend(msg.layer);
       renderStats(msg.stats, msg.msPerDay);
       renderImpact(msg.impact);
-      if (msg.player) renderPlayer(msg.player);
+      if (msg.player) {
+        sources = formSources(msg.player);
+        renderPlayer(msg.player, msg.selection?.kind === 'person' ? msg.selection.id : null);
+      }
+      if (phase === 'playing') selectionCard.update(msg.selection, sources);
+      dialog.endFrame();
       break;
     case 'log':
       addLog(msg.day, msg.text, msg.ok);
@@ -328,16 +344,20 @@ function addLog(day: number, text: string, ok: boolean): void {
 
 function startWorld(people: number, seed: number): void {
   phase = 'loading';
+  dialog.close();
   running = false;
   home = null;
   map.home = null;
-  map.friends = [];
+  map.contacts = [];
+  map.selected = null;
   playButton.textContent = 'Play';
   playButton.disabled = true;
   $<HTMLButtonElement>('step').disabled = true;
   $<HTMLButtonElement>('enter').disabled = true;
   $('create').hidden = false;
   $('you').hidden = true;
+  $('people').hidden = true;
+  $('selection').hidden = true;
   $('f-home').classList.remove('chosen');
   $('f-home').innerHTML = 'Home: <strong>not chosen yet</strong>. Click the map.';
   $('loading').hidden = false;
