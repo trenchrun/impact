@@ -1,0 +1,30 @@
+tools = ["node", "npm"]
+notification_example = "step 3: review the household layer"
+
+[[setup]]
+name = "npm ci"
+run = "[ -d node_modules ] || [ ! -f package-lock.json ] || npm ci --no-audit --no-fund"
+
+[[gates]]
+name = "tests"
+run = "npm run --if-present test"
+
+[[gates]]
+name = "typecheck"
+run = "npm run --if-present typecheck"
+
+[[gates]]
+name = "build"
+run = "npm run --if-present build"
+
+[approval]
+option = "--launch"
+approved_by_default = false
+help = "approves opening the app in the user's browser where the steps specify it; without it each open is a gate"
+approved = "Opening the app in the user's browser is approved where the step specifies it."
+gated = "Opening the app in the user's browser is not approved, so each open is a gate."
+
+[review_gates]
+help = "passes the UI reviews the steps specify on the sessions' own checks; the run lists their pages at its end"
+on = "UI reviews are gates."
+off = "Review gates are off: UI reviews pass on your own checks."

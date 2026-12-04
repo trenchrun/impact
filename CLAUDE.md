@@ -16,7 +16,7 @@ Implementation plans live in `feature-plans/<feature-id>/`: a `summary.md` and o
 - Type-check: `npm run typecheck`
 - Production build into `dist/`: `npm run build` (type-checks first). Serve it with `npm run preview`.
 - Headless benchmark: `npm run bench -- <people> <days>` (defaults: 1,000,000 people, 90 days). It reports build time, ms per simulated day for both worlds, memory and a sample impact.
-- Implement a plan's steps unattended: `scripts/run_plan.sh [options] feature-plans/<feature-id>` (options are in its header). The `run-plan` skill starts it and relays its gates.
+- Implement a plan's steps unattended with the shared `run-plan` skill (claude-tools, linked into the user skill folders): it runs `run_plan.sh` and relays its gates. This repo's gate, launch option and sessions are in `.claude/run-plan.toml`.
 
 ## CI
 
@@ -77,7 +77,7 @@ Rules:
 - Commit, push or change git config only when asked.
 - **Always ask before opening the app in the user's browser** (`open` on the dev server or a build), because it takes focus.
   - An approval covers only the opens it named.
-  - `scripts/run_plan.sh --launch` approves the opens a plan's steps specify.
+  - `--launch` (the run-plan skill's option for this repo) approves the opens a plan's steps specify.
   - Headless checks need no approval: `node` scripts, and headless Chrome screenshots driven from the scratchpad.
 - Check visual changes by eye on screenshots of the running app, in light and dark mode, at 1M people unless the change concerns smaller worlds.
 - When asked to review code, review the code itself. Don't run tests, builds or tools unless asked.

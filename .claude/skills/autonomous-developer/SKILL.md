@@ -114,28 +114,9 @@ export interface Player {
 11. **Testing**: follow a test → implementation approach. See the `tdd` skill.
 
 ## Unattended runs
-`scripts/run_plan.sh` runs each step in its own headless session, started in the plan's worktree with dependencies installed. It commits the step once the gate passes on it (`npm test`, `npm run typecheck` and `npm run build`, those present). Nobody answers mid-session, so these replace every instruction that would ask the user, from this skill, other skills or `CLAUDE.md`:
-- **Worktree:** don't create or enter one; the session is already in it.
-- **Questions** (rule 6, *Asking Questions*): take your recommended option and list it under Decisions.
-- **Plan conflicts and reverts** (rule 7, `CLAUDE.md`'s Mindful Limits): apply the smallest fix that keeps the step's scope and the contracts later steps rely on, and list it under Deviations. A fix that changes either is a gate.
-- **Dependencies** (rule 5): add only those the plan summary lists; any other is a gate.
+Unattended runs follow the run-plan protocol, which run-plan's script adds to each step session's system prompt. This project's approvals:
 - **Opening the app in the user's browser** (rule 10, `CLAUDE.md`): the opens the step specifies are approved when the prompt says so. Close the tab once its check is done. Any other open, or any open without that approval, is a gate. Headless screenshots need no approval.
-- **UI reviews** the step specifies: finish the step, then gate with a review page: an HTML page showing the screenshots of the states to review, in light and dark mode. When the prompt says review gates are off, check what the review covers on the screenshots yourself, take your recommendation on any pick the page would offer (listed under Decisions), and report DONE with the page on a `review: <path>` line; the script keeps the page for the end of the run.
-- **Always gates:** picks and approvals on a review page (unless review gates are off), actions auto mode denies (never work around a denial), and anything else an instruction requires asking the user for.
-- **Review pages, when the prompt says gates are answered from a phone or review gates are off:** don't open the page. Build it in a folder of its own that holds every file it references, by relative paths inside the folder; the script copies it from there.
-- No 150K-token check-in.
-
-At a gate, first finish the work that doesn't depend on the answer, then end the session; the answer comes as the next message in the same session. Rule 8 still holds: the script commits.
-
-Every session ends with this report as its final message, with nothing after it:
-```
-status: DONE | NEEDS_INPUT
----
-<body>
-```
-- `DONE`, once the Finishing check passes: the body is the commit message without its subject line (the script writes `Step <n>: <title>`): a short summary of the change, `Decisions:` and `Deviations:` lists when there are any, and your `Co-Authored-By` trailer last.
-- `NEEDS_INPUT`: what you need and why, the options with your recommendation first, and the review page: a line `review: <the page's absolute path>` when gates are answered from a phone, else how to open it.
-- When the gate fails, the next message holds the failing check's output: fix the cause, rerun what covers it, and report again.
+- **UI reviews** the step specifies: finish the step, then gate with a review page: an HTML page showing the screenshots of the states to review, in light and dark mode. When review gates are off, check what the review covers on the screenshots yourself.
 
 ## Finishing
 Run this check yourself before considering implementation complete. Most of the guidance above is prose you can believe you followed without having actually done so; this is the verifiable part.
