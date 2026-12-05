@@ -67,7 +67,7 @@ Rules:
 ## Guidelines
 
 - TypeScript `strict`. Never loosen `tsconfig.json` without asking, and never add `any`, `as unknown as`, `@ts-ignore` or `@ts-expect-error` to get around an error.
-- Tests come first. The testing policy and method are in the `tdd` skill. Never weaken, skip or delete a test to make a change pass.
+- Tests come first; the testing policy is in `.claude/skill-notes/tdd.md`, which the shared `tdd` skill inserts with its method. Never weaken, skip or delete a test to make a change pass.
 - Tests build their own small seeded worlds and assert directions and bounds, not tuned values, so retuning `config.ts` doesn't break them.
 - Never fail silently.
   - A worker error reaches the UI as a visible error.
