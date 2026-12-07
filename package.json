@@ -2,6 +2,7 @@
   "name": "impact",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Place yourself in a simulated world of a million people and measure the difference you make.",
   "type": "module",
   "engines": {
