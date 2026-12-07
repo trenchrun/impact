@@ -1,0 +1,11 @@
+name: Question
+description: Ask how something in Impact works or how to do it.
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What you're trying to do or understand, and what you've tried.
+    validations:
+      required: true

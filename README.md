@@ -96,11 +96,7 @@ Planned work is in [docs/roadmap.md](docs/roadmap.md): recomputing only what you
 
 ## Contributing
 
-Keep these rules when you change the simulation:
-
-- Never use `Math.random()` in `src/sim`. Use `rnd(seed, entity, tick, purpose, k)` from `rng.ts`, and give each new kind of decision its own purpose id.
-- Never import browser APIs into `src/sim`. It must run in Node.
-- Run `npm test` and `npm run typecheck` before you open a pull request.
+Pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, the rules a change to the simulation keeps, and how pull requests are reviewed.
 
 ## License
 
